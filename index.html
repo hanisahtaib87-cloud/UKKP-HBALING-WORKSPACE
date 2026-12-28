@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UKKP Hospital Baling — Pengurusan Kerja &amp; Komunikasi</title>
+  <meta name="theme-color" content="#1d4ed8" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Supabase JS v2 CDN (digunakan bila Sync Online diaktifkan) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+</head>
+<body>
+  <!-- Skrin Kunci PIN Pilihan -->
+  <div id="pinLockOverlay" class="pin-overlay hidden" aria-hidden="true">
+    <div class="pin-card">
+      <div class="pin-badge">UKKP HOSPITAL BALING</div>
+      <h2>Akses Terkunci</h2>
+      <p>Masukkan Kod PIN Unit untuk membuka papan kerja dan komunikasi pasukan.</p>
+      <form id="pinUnlockForm" class="pin-form">
+        <input id="pinUnlockInput" type="password" inputmode="numeric" maxlength="8" placeholder="Masukkan PIN" autocomplete="off" required />
+        <button type="submit" class="btn btn-primary btn-full">Buka Sistem</button>
+      </form>
+      <p id="pinErrorMsg" class="pin-error hidden">Kod PIN tidak tepat. Sila cuba lagi.</p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Sidebar Desktop -->
+    <aside class="sidebar" aria-label="Navigasi Utama">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="brand-info">
+          <span class="brand-title">UKKP Baling</span>
+          <span class="brand-sub">Hospital Baling, KKM</span>
+        </div>
+      </div>
+
+      <nav class="side-nav">
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>Papan Utama</span>
+        </button>
+        <button class="nav-item" data-view="tasks">
+          <span class="nav-icon">📋</span>
+          <span>Tugasan &amp; Pending</span>
+          <span id="badgePendingCount" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="daily">
+          <span class="nav-icon">☀️</span>
+          <span>Kerja Harian</span>
+          <span id="badgeDailyCount" class="nav-badge subtle">0/0</span>
+        </button>
+        <button class="nav-item" data-view="programs">
+          <span class="nav-icon">🗓️</span>
+          <span>Program UKKP</span>
+        </button>
+        <button class="nav-item" data-view="chat">
+          <span class="nav-icon">💬</span>
+          <span>Komunikasi Pasukan</span>
+          <span id="badgeChatCount" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span class="nav-icon">⚙️</span>
+          <span>Sync, Telegram &amp; Staf</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-pill" id="syncStatusPill">
+          <span class="dot offline"></span>
+          <span id="syncStatusText">Mod Tempatan (Demo)</span>
+        </div>
+        <div class="clock-box">
+          <div id="liveClock" class="live-clock">--:--:--</div>
+          <div id="liveDate" class="live-date">Memuatkan tarikh...</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Kandungan Utama -->
+    <div class="main-area">
+      <!-- Banner Penggera Overdue (Muncul bila ada kerja lewat had masa) -->
+      <div id="alarmBanner" class="alarm-banner hidden" role="alert">
+        <div class="alarm-banner-content">
+          <div class="alarm-pulse-icon" aria-hidden="true">🔔</div>
+          <div class="alarm-text">
+            <strong id="alarmBannerTitle">AMARAN HAD MASA TUGASAN!</strong>
+            <span id="alarmBannerDesc">Terdapat tugasan yang belum disiapkan dalam masa ditetapkan.</span>
+          </div>
+        </div>
+        <div class="alarm-banner-actions">
+          <button id="btnAlarmViewTasks" type="button" class="btn btn-sm btn-light">Lihat Tugasan</button>
+          <button id="btnAlarmSendTelegram" type="button" class="btn btn-sm btn-warning">Hantar Peringatan Telegram</button>
+          <button id="btnAlarmSnooze" type="button" class="btn btn-sm btn-ghost-light" title="Senyapkan bunyi selama 15 minit">Senyapkan 15m</button>
+        </div>
+      </div>
+
+      <!-- Topbar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="mobile-brand">
+            <span class="mobile-logo">🛡️</span>
+            <div>
+              <strong>UKKP Baling</strong>
+              <small id="mobileSyncMini">Tempatan</small>
+            </div>
+          </div>
+          <div class="page-heading">
+            <h1 id="pageTitle">Papan Utama UKKP</h1>
+            <p id="pageSubtitle">Ringkasan tugasan, kerja harian, program &amp; pemantauan had masa</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <label class="staff-switcher" title="Pilih profil staf anda pada peranti ini">
+            <span class="switcher-label">Aktif sebagai:</span>
+            <select id="activeStaffSelect" aria-label="Pilih Staf Aktif"></select>
+          </label>
+
+          <button id="btnAdminAccess" type="button" class="admin-pill-btn active" title="Status &amp; Tetapan Akses Penuh Admin (ukkp.hbaling@moh.gov.my)">
+            <span id="adminBtnIcon">🛡️</span>
+            <span id="adminBtnText">Admin Penuh</span>
+          </button>
+
+          <button id="btnAudioToggle" type="button" class="icon-btn" title="Hidup/Matikan Bunyi Penggera">
+            <span id="audioIcon">🔊</span>
+          </button>
+
+          <button id="btnOpenWhatsappReport" type="button" class="btn btn-outline btn-sm hide-mobile" title="Hantar laporan ringkas ke WhatsApp Group">
+            <span>📲 WhatsApp Laporan</span>
+          </button>
+
+          <button id="btnQuickNewTask" type="button" class="btn btn-primary btn-sm">
+            <span>+ Tugasan Baru</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- VIEW: DASHBOARD -->
+      <main id="view-dashboard" class="view-section active">
+        <!-- Kad KPI -->
+        <section class="kpi-grid">
+          <div class="kpi-card danger" data-goto-filter="overdue">
+            <div class="kpi-top">
+              <span class="kpi-label">Lewat / Amaran</span>
+              <span class="kpi-icon">🚨</span>
+            </div>
+            <div id="kpiOverdue" class="kpi-value">0</div>
+            <div class="kpi-sub">Melebihi had masa ditetapkan</div>
+          </div>
+
+          <div class="kpi-card warning" data-goto-filter="pending">
+            <div class="kpi-top">
+              <span class="kpi-label">Pending</span>
+              <span class="kpi-icon">⏳</span>
+            </div>
+            <div id="kpiPending" class="kpi-value">0</div>
+            <div class="kpi-sub">Menunggu tindakan staf</div>
+          </div>
+
+          <div class="kpi-card info" data-goto-filter="in_progress">
+            <div class="kpi-top">
+              <span class="kpi-label">Sedang Dijalankan</span>
+              <span class="kpi-icon">🔧</span>
+            </div>
+            <div id="kpiInProgress" class="kpi-value">0</div>
+            <div class="kpi-sub">Sedang diusahakan bersama</div>
+          </div>
+
+          <div class="kpi-card success" data-goto-filter="completed">
+            <div class="kpi-top">
+              <span class="kpi-label">Selesai</span>
+              <span class="kpi-icon">✅</span>
+            </div>
+            <div id="kpiCompleted" class="kpi-value">0</div>
+            <div class="kpi-sub">Kerja berjaya disiapkan</div>
+          </div>
+        </section>
+
+        <div class="dashboard-grid">
+          <!-- Panel Kiri: Kerja Perlu Perhatian & Tugasan Harian -->
+          <div class="stack-col">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2>⏰ Tugasan Mendesak &amp; Penggera Masa</h2>
+                  <p class="card-desc">Kerja yang hampir tamat masa atau sudah lewat had masa</p>
+                </div>
+                <button class="btn btn-sm btn-outline" data-nav="tasks">Semua Tugasan →</button>
+              </div>
+              <div id="dashUrgentList" class="compact-list"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2>☀️ Senarai Semak Kerja Harian (<span id="dashDailyDate">Hari Ini</span>)</h2>
+                  <p class="card-desc">Rutin harian UKKP — klik untuk tanda siap atau sedang jalan</p>
+                </div>
+                <button class="btn btn-sm btn-outline" data-nav="daily">Urus Rutin →</button>
+              </div>
+              <div class="progress-bar-wrap">
+                <div class="progress-bar-track">
+                  <div id="dashDailyProgressFill" class="progress-bar-fill" style="width: 0%"></div>
+                </div>
+                <span id="dashDailyProgressText" class="progress-label">0% selesai</span>
+              </div>
+              <div id="dashDailyList" class="compact-list"></div>
+            </section>
+          </div>
+
+          <!-- Panel Kanan: Status Pasukan, Program Terdekat & Mesej Terkini -->
+          <div class="stack-col">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2>👥 Beban Kerja Staf UKKP</h2>
+                  <p class="card-desc">Agihan tugasan aktif antara ketua dan staf</p>
+                </div>
+              </div>
+              <div id="dashStaffLoad" class="staff-load-list"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2>🗓️ Program UKKP Terdekat</h2>
+                  <p class="card-desc">Aktiviti &amp; program hospital akan datang</p>
+                </div>
+                <button class="btn btn-sm btn-outline" data-nav="programs">Lihat Semua →</button>
+              </div>
+              <div id="dashProgramsList" class="compact-list"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2>💬 Komunikasi Terkini</h2>
+                  <p class="card-desc">Nota pantas pasukan UKKP</p>
+                </div>
+                <button class="btn btn-sm btn-outline" data-nav="chat">Buka Ruang Chat →</button>
+              </div>
+              <div id="dashChatPreview" class="chat-preview-list"></div>
+              <form id="dashQuickChatForm" class="quick-chat-form">
+                <input id="dashQuickChatInput" type="text" placeholder="Tulis mesej pantas ke pasukan..." required />
+                <button type="submit" class="btn btn-primary btn-sm">Hantar</button>
+              </form>
+            </section>
+          </div>
+        </div>
+      </main>
+
+      <!-- VIEW: TUGASAN & PENDING -->
+      <main id="view-tasks" class="view-section">
+        <section class="toolbar card">
+          <div class="toolbar-filters">
+            <input id="taskSearchInput" type="search" placeholder="Cari tajuk kerja, lokasi, catatan..." />
+            <select id="taskStaffFilter">
+              <option value="all">Semua Staf</option>
+              <option value="mine">Tugasan Saya Sahaja</option>
+            </select>
+            <select id="taskCategoryFilter">
+              <option value="all">Semua Kategori</option>
+              <option value="Keselamatan">Keselamatan</option>
+              <option value="Kesihatan Pekerjaan">Kesihatan Pekerjaan</option>
+              <option value="Audit & Pemeriksaan">Audit &amp; Pemeriksaan</option>
+              <option value="Laporan Insiden / NSI">Laporan Insiden / NSI</option>
+              <option value="Latihan & Program">Latihan &amp; Program</option>
+              <option value="Pentadbiran">Pentadbiran</option>
+            </select>
+            <select id="taskPriorityFilter">
+              <option value="all">Semua Keutamaan</option>
+              <option value="kritikal">Kritikal</option>
+              <option value="tinggi">Tinggi</option>
+              <option value="sederhana">Sederhana</option>
+              <option value="rendah">Rendah</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <div class="segmented" role="group" aria-label="Mod Paparan Tugasan">
+              <button type="button" class="seg-btn active" data-task-layout="kanban">Papan Status</button>
+              <button type="button" class="seg-btn" data-task-layout="list">Senarai</button>
+            </div>
+            <button id="btnPrintTasks" type="button" class="btn btn-outline btn-sm">🖨️ Cetak / PDF</button>
+          </div>
+        </section>
+
+        <!-- Kanban View -->
+        <section id="tasksKanbanContainer" class="kanban-board">
+          <div class="kanban-col" data-status="pending">
+            <div class="kanban-col-header pending">
+              <h3>⏳ Pending (<span id="colCountPending">0</span>)</h3>
+              <button type="button" class="col-add-btn" data-add-status="pending" title="Tambah Tugasan Pending">+</button>
+            </div>
+            <div id="kanbanPending" class="kanban-list"></div>
+          </div>
+
+          <div class="kanban-col" data-status="in_progress">
+            <div class="kanban-col-header progress">
+              <h3>🔧 Sedang Dijalankan (<span id="colCountProgress">0</span>)</h3>
+              <button type="button" class="col-add-btn" data-add-status="in_progress" title="Tambah Tugasan Sedang Dijalankan">+</button>
+            </div>
+            <div id="kanbanProgress" class="kanban-list"></div>
+          </div>
+
+          <div class="kanban-col" data-status="completed">
+            <div class="kanban-col-header completed">
+              <h3>✅ Selesai (<span id="colCountCompleted">0</span>)</h3>
+            </div>
+            <div id="kanbanCompleted" class="kanban-list"></div>
+          </div>
+        </section>
+
+        <!-- Table/List View -->
+        <section id="tasksListContainer" class="card hidden">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tugasan &amp; Lokasi</th>
+                  <th>Pasukan Terlibat</th>
+                  <th>Had Masa / Baki</th>
+                  <th>Status</th>
+                  <th>Tindakan Pantas</th>
+                </tr>
+              </thead>
+              <tbody id="tasksTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <!-- VIEW: KERJA HARIAN -->
+      <main id="view-daily" class="view-section">
+        <section class="card">
+          <div class="card-header wrap">
+            <div>
+              <h2>☀️ Rutin &amp; Kerja Harian UKKP</h2>
+              <p class="card-desc">Kerja berulang setiap hari (automatik reset setiap hari baru). Staf boleh tanda <strong>Sedang Jalan</strong> atau <strong>Selesai</strong> bersama rakan setugas.</p>
+            </div>
+            <div class="header-actions">
+              <button id="btnResetTodayDaily" type="button" class="btn btn-outline btn-sm">🔄 Reset Hari Ini</button>
+              <button id="btnAddDailyRoutine" type="button" class="btn btn-primary btn-sm">+ Tambah Rutin Harian</button>
+            </div>
+          </div>
+
+          <div class="daily-summary-bar">
+            <div>
+              <strong id="dailyHeaderDate">Tarikh Hari Ini</strong>
+              <span id="dailyStatsLabel" class="muted">0 daripada 0 rutin selesai</span>
+            </div>
+            <div class="progress-bar-track wide">
+              <div id="dailyPageProgressFill" class="progress-bar-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div id="dailyRoutineList" class="daily-grid"></div>
+        </section>
+      </main>
+
+      <!-- VIEW: PROGRAM UKKP -->
+      <main id="view-programs" class="view-section">
+        <section class="card">
+          <div class="card-header wrap">
+            <div>
+              <h2>🗓️ Program &amp; Aktiviti UKKP Hospital Baling</h2>
+              <p class="card-desc">Pantau persiapan program, latihan staf, audit keselamatan wad &amp; kempen kesihatan pekerjaan</p>
+            </div>
+            <button id="btnNewProgram" type="button" class="btn btn-primary btn-sm">+ Daftar Program Baru</button>
+          </div>
+          <div id="programsGrid" class="programs-grid"></div>
+        </section>
+      </main>
+
+      <!-- VIEW: KOMUNIKASI PASUKAN -->
+      <main id="view-chat" class="view-section">
+        <div class="chat-layout">
+          <section class="card chat-main">
+            <div class="card-header wrap">
+              <div>
+                <h2>💬 Bilik Komunikasi Pasukan UKKP</h2>
+                <p class="card-desc">Koordinasi kerja harian antara Ketua &amp; Staf. Boleh tanda saluran mesej &amp; hantar terus ke Telegram jika perlu.</p>
+              </div>
+              <div class="channel-pills" id="chatChannelFilter">
+                <button type="button" class="pill active" data-channel="all">Semua</button>
+                <button type="button" class="pill" data-channel="Umum">#Umum</button>
+                <button type="button" class="pill" data-channel="Urgent">#Urgent</button>
+                <button type="button" class="pill" data-channel="Program">#Program</button>
+                <button type="button" class="pill" data-channel="Laporan">#Laporan</button>
+              </div>
+            </div>
+
+            <div id="chatMessagesContainer" class="chat-messages"></div>
+
+            <form id="chatForm" class="chat-composer">
+              <div class="composer-top">
+                <select id="chatChannelSelect" aria-label="Saluran Mesej">
+                  <option value="Umum">#Umum</option>
+                  <option value="Urgent">#Urgent</option>
+                  <option value="Program">#Program</option>
+                  <option value="Laporan">#Laporan</option>
+                </select>
+                <label class="checkbox-inline">
+                  <input id="chatForwardTelegram" type="checkbox" />
+                  <span>Salin juga ke Telegram Group</span>
+                </label>
+              </div>
+              <div class="composer-input-row">
+                <input id="chatMessageInput" type="text" placeholder="Tulis mesej, laporan ringkas atau arahan kepada staf..." required />
+                <button type="submit" class="btn btn-primary">Hantar Mesej</button>
+              </div>
+            </form>
+          </section>
+
+          <aside class="card chat-sidebar">
+            <h3>Ahli Unit UKKP</h3>
+            <p class="card-desc">Klik untuk sebut (@mention) dalam mesej</p>
+            <div id="chatStaffDirectory" class="staff-directory"></div>
+            <hr class="divider" />
+            <h4>Templat Mesej Pantas</h4>
+            <div class="quick-templates">
+              <button type="button" class="template-btn" data-template="Mohon kemaskini status tugasan pending sebelum jam 4:30 petang.">⏰ Kemaskini sebelum 4:30 PTG</button>
+              <button type="button" class="template-btn" data-template="Saya sedang bergerak ke wad untuk pemeriksaan keselamatan bersama rakan setugas.">🚶 Pemeriksaan di Wad</button>
+              <button type="button" class="template-btn" data-template="Laporan insiden / NSI baru diterima. Perlukan tindakan segera.">🚨 Laporan Insiden / NSI</button>
+              <button type="button" class="template-btn" data-template="Semua tugasan harian untuk hari ini telah selesai dikemaskini.">✅ Kerja Harian Selesai</button>
+            </div>
+          </aside>
+        </div>
+      </main>
+
+      <!-- VIEW: TETAPAN, SYNC & TELEGRAM -->
+      <main id="view-settings" class="view-section">
+        <div class="settings-grid">
+          <!-- Kad 1: Profil Staf Unit -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2>👥 Pengurusan Staf Unit (Ketua &amp; 3 Staf)</h2>
+                <p class="card-desc">Kemaskini nama sebenar, jawatan dan username Telegram staf unit anda</p>
+              </div>
+            </div>
+            <div id="staffEditorList" class="staff-editor-list"></div>
+            <form id="addStaffForm" class="inline-add-form">
+              <input id="newStaffName" type="text" placeholder="Nama staf baru" required />
+              <input id="newStaffRole" type="text" placeholder="Jawatan (cth: Pen. Peg. Kesihatan)" required />
+              <input id="newStaffEmail" type="email" placeholder="E-mel rasmi (cth: nama@moh.gov.my)" />
+              <button type="submit" class="btn btn-outline btn-sm">+ Tambah Staf</button>
+            </form>
+          </section>
+
+          <!-- Kad 2: Integrasi Telegram & WhatsApp Automatik -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2>🤖 Penggera &amp; Peringatan Automatik (Telegram / WhatsApp)</h2>
+                <p class="card-desc">Hantar amaran automatik ke kumpulan Telegram apabila kerja tidak disiapkan dalam masa tertentu</p>
+              </div>
+            </div>
+            <form id="telegramSettingsForm" class="form-stack">
+              <label class="form-field">
+                <span>Telegram Bot Token (daripada @BotFather)</span>
+                <input id="tgBotToken" type="password" placeholder="cth: 7123456789:AAH..." autocomplete="off" />
+              </label>
+              <label class="form-field">
+                <span>Telegram Group / Chat ID</span>
+                <input id="tgChatId" type="text" placeholder="cth: -1001234567890" />
+              </label>
+              <div class="form-row-2">
+                <label class="form-field">
+                  <span>Sela Ulangan Peringatan Overdue (Minit)</span>
+                  <input id="tgCooldownMinutes" type="number" min="5" max="720" value="30" />
+                </label>
+                <label class="form-field">
+                  <span>Amaran Awal Sebelum Tamat Masa (Minit)</span>
+                  <input id="tgWarnBeforeMinutes" type="number" min="5" max="240" value="30" />
+                </label>
+              </div>
+              <label class="checkbox-row">
+                <input id="tgAutoEnabled" type="checkbox" />
+                <span>Aktifkan penghantaran automatik Telegram daripada pelayar ini (sesuai diaktifkan pada PC pejabat)</span>
+              </label>
+              <label class="checkbox-row">
+                <input id="tgNotifyStatusChange" type="checkbox" />
+                <span>Hantar notifikasi ke Telegram apabila kerja baru ditambah atau ditanda <strong>Selesai</strong></span>
+              </label>
+
+              <hr class="divider" />
+              <label class="form-field">
+                <span>CallMeBot WhatsApp API (Pilihan — untuk WhatsApp automatik)</span>
+                <input id="waWebhookUrl" type="url" placeholder="cth: https://api.callmebot.com/whatsapp.php?phone=...&apikey=..." />
+                <small class="field-hint">Jika kosong, anda masih boleh guna butang <strong>WhatsApp Laporan</strong> untuk hantar laporan terus ke WhatsApp Group dalam 1 klik.</small>
+              </label>
+
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">💾 Simpan Tetapan Penggera</button>
+                <button id="btnTestTelegram" type="button" class="btn btn-outline">📨 Uji Mesej Telegram</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- Kad 3: Sync Online (Supabase) -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2>☁️ Sync Online Pelbagai Peranti (Telefon &amp; PC)</h2>
+                <p class="card-desc">Sambungkan ke pangkalan data awan percuma (Supabase) supaya semua 3 staf lihat &amp; kemaskini data yang sama secara langsung</p>
+              </div>
+            </div>
+            <form id="supabaseSettingsForm" class="form-stack">
+              <label class="form-field">
+                <span>Supabase Project URL</span>
+                <input id="sbUrl" type="url" placeholder="https://xxxxx.supabase.co" />
+              </label>
+              <label class="form-field">
+                <span>Supabase Anon / Public Key</span>
+                <input id="sbAnonKey" type="password" placeholder="eyJhbGciOi..." autocomplete="off" />
+              </label>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">🔗 Sambung &amp; Sync Sekarang</button>
+                <button id="btnPushLocalToCloud" type="button" class="btn btn-outline">⬆️ Muat Naik Data Sedia Ada ke Cloud</button>
+              </div>
+              <div id="sbConnectionLog" class="status-note">Status: Menggunakan storan tempatan pelayar.</div>
+            </form>
+
+            <details class="setup-accordion">
+              <summary>📖 Cara Setup Sync Online &amp; Penggera Telegram 24/7 (Percuma)</summary>
+              <div class="setup-steps">
+                <ol>
+                  <li>Daftar akaun percuma di <strong>supabase.com</strong> dan cipta projek baru.</li>
+                  <li>Buka <strong>SQL Editor</strong> dalam Supabase dan jalankan kod daripada fail <code>supabase-schema.sql</code> (atau klik butang salin di bawah).</li>
+                  <li>Salin <strong>Project URL</strong> &amp; <strong>anon public key</strong> dari <em>Project Settings → API</em> dan tampal di atas.</li>
+                  <li>Untuk <strong>Telegram Reminder 24/7 walaupun komputer pejabat ditutup</strong>: buka <strong>script.google.com</strong>, tampal kod dari fail <code>telegram-24x7-apps-script.js</code>, isi URL Supabase &amp; Bot Token anda, dan tetapkan <em>Trigger setiap 5 minit</em>!</li>
+                </ol>
+                <button id="btnCopySqlSchema" type="button" class="btn btn-sm btn-outline">📋 Salin Kod SQL Supabase</button>
+              </div>
+            </details>
+          </section>
+
+          <!-- Kad 4: Keselamatan PIN, Akses E-mel & Pengurusan Data -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2>🔐 Keselamatan, Akses E-mel &amp; Sandaran Data</h2>
+                <p class="card-desc">Urus akses penuh Admin melalui e-mel rasmi (cth: ukkp.hbaling@moh.gov.my) &amp; eksport data sistem</p>
+              </div>
+            </div>
+            <div class="admin-access-box">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">
+                <strong>🛡️ E-mel Diberi Akses Penuh Admin:</strong>
+                <span id="settingsAdminStatusBadge" class="badge badge-completed">Admin Aktif</span>
+              </div>
+              <div id="adminEmailChips" class="email-chips-list"></div>
+              <form id="addAdminEmailForm" class="inline-add-form" style="margin-top:0.5rem">
+                <input id="newAdminEmailInput" type="email" placeholder="Tambah e-mel akses penuh (cth: staf@moh.gov.my)" required />
+                <button type="submit" class="btn btn-primary btn-sm">+ Beri Akses</button>
+              </form>
+            </div>
+            <form id="pinSettingsForm" class="form-stack" style="margin-top:0.85rem">
+              <label class="form-field">
+                <span>Kod PIN Akses Sistem (Biarkan kosong untuk tiada PIN)</span>
+                <input id="unitPinInput" type="text" maxlength="8" placeholder="cth: 2026" />
+              </label>
+              <button type="submit" class="btn btn-outline btn-sm">Simpan Kod PIN</button>
+            </form>
+
+            <hr class="divider" />
+            <div class="btn-row wrap">
+              <button id="btnExportJson" type="button" class="btn btn-outline btn-sm">⬇️ Eksport Backup (JSON)</button>
+              <label class="btn btn-outline btn-sm file-btn">
+                ⬆️ Import Backup
+                <input id="importJsonInput" type="file" accept=".json" hidden />
+              </label>
+              <button id="btnResetDemoData" type="button" class="btn btn-danger-outline btn-sm">🔄 Muat Semula Data Contoh UKKP</button>
+            </div>
+            <p class="security-note">⚠️ <strong>Peringatan Privasi KKM:</strong> Elakkan memasukkan maklumat pengenalan peribadi pesakit (No. KP penuh / rekod klinikal sulit) dalam ruangan tugasan atau chat. Gunakan kod rujukan kes atau lokasi wad sahaja.</p>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Navigasi Bawah Mudah Alih -->
+  <nav class="mobile-bottom-nav" aria-label="Navigasi Telefon">
+    <button class="mnav-item active" data-view="dashboard"><span>📊</span><small>Utama</small></button>
+    <button class="mnav-item" data-view="tasks"><span>📋</span><small>Kerja</small></button>
+    <button class="mnav-item" data-view="daily"><span>☀️</span><small>Harian</small></button>
+    <button class="mnav-item" data-view="programs"><span>🗓️</span><small>Program</small></button>
+    <button class="mnav-item" data-view="chat"><span>💬</span><small>Chat</small></button>
+    <button class="mnav-item" data-view="settings"><span>⚙️</span><small>Tetapan</small></button>
+  </nav>
+
+  <!-- MODAL: TAMBAH / KEMASKINI TUGASAN -->
+  <div id="taskModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+    <div class="modal-backdrop" data-close-modal="taskModal"></div>
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="taskModalTitle">Tugasan Baru UKKP</h2>
+        <button type="button" class="close-btn" data-close-modal="taskModal" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="taskForm" class="modal-body form-stack">
+        <input type="hidden" id="taskIdInput" />
+        <label class="form-field">
+          <span>Tajuk Tugasan / Kerja *</span>
+          <input id="taskTitleInput" type="text" placeholder="cth: Pemeriksaan Alat Pemadam Api Wad Lelaki & Perempuan" required />
+        </label>
+
+        <div class="form-row-3">
+          <label class="form-field">
+            <span>Kategori</span>
+            <select id="taskCategoryInput">
+              <option value="Keselamatan">Keselamatan</option>
+              <option value="Kesihatan Pekerjaan">Kesihatan Pekerjaan</option>
+              <option value="Audit & Pemeriksaan">Audit &amp; Pemeriksaan</option>
+              <option value="Laporan Insiden / NSI">Laporan Insiden / NSI</option>
+              <option value="Latihan & Program">Latihan &amp; Program</option>
+              <option value="Pentadbiran">Pentadbiran</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>Keutamaan</span>
+            <select id="taskPriorityInput">
+              <option value="kritikal">🔴 Kritikal / Segera</option>
+              <option value="tinggi">🟠 Tinggi</option>
+              <option value="sederhana" selected>🟡 Sederhana</option>
+              <option value="rendah">🟢 Rendah</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>Status Semasa</span>
+            <select id="taskStatusInput">
+              <option value="pending">⏳ Pending</option>
+              <option value="in_progress">🔧 Sedang Dijalankan</option>
+              <option value="completed">✅ Selesai</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>Lokasi / Wad / Unit Terlibat</span>
+            <input id="taskLocationInput" type="text" placeholder="cth: Wad Kenanga / Unit Kecemasan" />
+          </label>
+          <label class="form-field">
+            <span>Had Masa Siap (Tarikh &amp; Jam) *</span>
+            <input id="taskDueInput" type="datetime-local" required />
+          </label>
+        </div>
+
+        <div class="sla-presets">
+          <span>Set Pantas Had Masa:</span>
+          <button type="button" class="chip-btn" data-sla-hours="1">+1 Jam</button>
+          <button type="button" class="chip-btn" data-sla-hours="2">+2 Jam</button>
+          <button type="button" class="chip-btn" data-sla-hours="4">+4 Jam</button>
+          <button type="button" class="chip-btn" data-sla-today="17:00">Hari Ini 5:00 PTG</button>
+          <button type="button" class="chip-btn" data-sla-days="1">Esok 5:00 PTG</button>
+        </div>
+
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>Pegawai Bertanggungjawab (Untuk Respon) *</span>
+            <select id="taskPicInput" required></select>
+          </label>
+          <div class="form-field">
+            <span>Staf Terlibat (Kerja Bersama 2+ Staf) *</span>
+            <div id="taskAssigneesGroup" class="assignee-checkboxes"></div>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">
+            <span>Senarai Langkah Tugasan (Task Steps)</span>
+            <div class="btn-row wrap">
+              <button type="button" class="chip-btn" data-step-template="nsi">+ Templat NSI</button>
+              <button type="button" class="chip-btn" data-step-template="audit">+ Templat Audit Wad</button>
+              <button type="button" class="chip-btn" data-step-template="api">+ Templat Pemadam Api</button>
+            </div>
+          </div>
+          <div id="taskStepsBuilder" class="steps-builder"></div>
+          <div class="inline-add-form" style="margin-top:0.35rem">
+            <input id="newStepDraftInput" type="text" placeholder="Taip langkah kerja (cth: Sahkan borang WEHU) &amp; tekan Tambah..." />
+            <button id="btnAddDraftStep" type="button" class="btn btn-outline btn-sm">+ Tambah Langkah</button>
+          </div>
+        </div>
+
+        <label class="form-field">
+          <span>Perincian / Arahan Kerja</span>
+          <textarea id="taskDescInput" rows="2" placeholder="Nyatakan skop kerja, peralatan diperlukan, atau nota serahan..."></textarea>
+        </label>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="taskModal">Batal</button>
+          <button type="submit" class="btn btn-primary">💾 Simpan Tugasan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: PERINCIAN & KOMEN TUGASAN -->
+  <div id="taskDetailModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="taskDetailModal"></div>
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="detailTaskTitle">Perincian Tugasan</h2>
+        <button type="button" class="close-btn" data-close-modal="taskDetailModal" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="detailTaskMeta" class="detail-meta"></div>
+        <p id="detailTaskDesc" class="detail-desc"></p>
+
+        <div class="detail-status-bar">
+          <span>Kemaskini Status Kerja Bersama:</span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-sm btn-outline" data-detail-status="pending">⏳ Pending</button>
+            <button type="button" class="btn btn-sm btn-info" data-detail-status="in_progress">🔧 Sedang Dijalankan</button>
+            <button type="button" class="btn btn-sm btn-success" data-detail-status="completed">✅ Selesai</button>
+          </div>
+        </div>
+
+        <div class="detail-steps-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.45rem">
+            <h4 style="margin:0">☑️ Senarai Langkah Tugasan (<span id="detailStepsProgress">0/0</span>)</h4>
+          </div>
+          <div id="detailStepsList" class="detail-steps-list"></div>
+          <form id="detailAddStepForm" class="quick-chat-form" style="margin-top:0.45rem">
+            <input id="detailNewStepInput" type="text" placeholder="Tambah langkah baru pada tugasan ini..." required />
+            <button type="submit" class="btn btn-outline btn-sm">+ Langkah</button>
+          </form>
+        </div>
+
+        <div class="detail-columns">
+          <div>
+            <h4>💬 Nota &amp; Komen Staf pada Tugasan Ini</h4>
+            <div id="detailCommentsList" class="detail-comments"></div>
+            <form id="detailCommentForm" class="quick-chat-form">
+              <input id="detailCommentInput" type="text" placeholder="Tambah nota perkembangan kerja..." required />
+              <button type="submit" class="btn btn-primary btn-sm">Hantar</button>
+            </form>
+          </div>
+          <div>
+            <h4>🕒 Sejarah Kemaskini (Log Aktiviti)</h4>
+            <div id="detailLogsList" class="detail-logs"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer space-between">
+        <div class="btn-row">
+          <button id="btnDetailEdit" type="button" class="btn btn-outline btn-sm">✏️ Sunting</button>
+          <button id="btnDetailDelete" type="button" class="btn btn-danger-outline btn-sm">🗑️ Padam</button>
+        </div>
+        <button id="btnDetailRemindTg" type="button" class="btn btn-warning btn-sm">🔔 Hantar Peringatan Telegram</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PROGRAM UKKP -->
+  <div id="programModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="programModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="programModalTitle">Daftar Program UKKP</h2>
+        <button type="button" class="close-btn" data-close-modal="programModal" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="programForm" class="modal-body form-stack">
+        <input type="hidden" id="programIdInput" />
+        <label class="form-field">
+          <span>Nama Program / Aktiviti *</span>
+          <input id="programTitleInput" type="text" placeholder="cth: Latihan Kebakaran & Pengungsian Bangunan (Fire Drill)" required />
+        </label>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>Tarikh Program *</span>
+            <input id="programDateInput" type="date" required />
+          </label>
+          <label class="form-field">
+            <span>Lokasi</span>
+            <input id="programLocationInput" type="text" placeholder="cth: Dewan Serbaguna Hospital Baling" />
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>Status Program</span>
+            <select id="programStatusInput">
+              <option value="planned">📅 Dirancang</option>
+              <option value="ongoing">🔧 Sedang Berjalan</option>
+              <option value="completed">✅ Selesai</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>Kemajuan Persiapan (%)</span>
+            <input id="programProgressInput" type="number" min="0" max="100" value="20" />
+          </label>
+        </div>
+        <div class="form-field">
+          <span>Penyelaras &amp; Ahli Pasukan</span>
+          <div id="programAssigneesGroup" class="assignee-checkboxes"></div>
+        </div>
+        <label class="form-field">
+          <span>Catatan / Senarai Keperluan</span>
+          <textarea id="programNotesInput" rows="3" placeholder="cth: Surat jemputan bomba, senarai kehadiran staf, peralatan demo..."></textarea>
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="programModal">Batal</button>
+          <button type="submit" class="btn btn-primary">💾 Simpan Program</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RUTIN HARIAN -->
+  <div id="dailyModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="dailyModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Tambah / Sunting Rutin Harian</h2>
+        <button type="button" class="close-btn" data-close-modal="dailyModal" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="dailyForm" class="modal-body form-stack">
+        <input type="hidden" id="dailyIdInput" />
+        <label class="form-field">
+          <span>Nama Kerja Harian *</span>
+          <input id="dailyTitleInput" type="text" placeholder="cth: Semakan Laporan Kemalangan / NSI Pagi" required />
+        </label>
+        <div class="form-row-2">
+          <label class="form-field">
+            <span>Sasaran Waktu Siap Harian</span>
+            <input id="dailyTargetTimeInput" type="time" value="11:00" required />
+          </label>
+          <label class="form-field">
+            <span>Kategori</span>
+            <select id="dailyCategoryInput">
+              <option value="Keselamatan">Keselamatan</option>
+              <option value="Kesihatan Pekerjaan">Kesihatan Pekerjaan</option>
+              <option value="Audit & Pemeriksaan">Audit &amp; Pemeriksaan</option>
+              <option value="Pentadbiran">Pentadbiran</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-field">
+          <span>Staf Bertanggungjawab</span>
+          <div id="dailyAssigneesGroup" class="assignee-checkboxes"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="dailyModal">Batal</button>
+          <button type="submit" class="btn btn-primary">💾 Simpan Rutin</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: AKSES PENUH ADMIN & E-MEL -->
+  <div id="adminModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+    <div class="modal-backdrop" data-close-modal="adminModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="adminModalTitle">🛡️ Akses Penuh Admin &amp; Pengesahan E-mel</h2>
+        <button type="button" class="close-btn" data-close-modal="adminModal" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body form-stack">
+        <div id="adminCurrentStateBox" class="status-note"></div>
+        <form id="adminLoginForm" class="form-stack">
+          <label class="form-field">
+            <span>Masukkan E-mel Berdaftar untuk Akses Penuh Admin</span>
+            <input id="adminEmailLoginInput" type="email" value="ukkp.hbaling@moh.gov.my" placeholder="ukkp.hbaling@moh.gov.my" required />
+          </label>
+          <label class="form-field">
+            <span>Kod PIN Admin (Jika ditetapkan — biarkan kosong jika tiada)</span>
+            <input id="adminPinLoginInput" type="password" inputmode="numeric" placeholder="Pilihan" autocomplete="off" />
+          </label>
+          <div class="btn-row wrap">
+            <button type="submit" class="btn btn-primary">🔓 Aktifkan Akses Penuh Admin</button>
+            <button id="btnAdminLogout" type="button" class="btn btn-outline">🔒 Tukar ke Mod Staf Biasa</button>
+          </div>
+        </form>
+        <div class="admin-access-box">
+          <strong>E-mel dengan Akses Penuh:</strong>
+          <div id="adminModalEmailList" class="email-chips-list" style="margin-top:0.4rem"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "UKKP Hospital Baling - Sistem Pengurusan Kerja & Komunikasi",
+  "short_name": "UKKP Baling",
+  "description": "Platform komunikasi, penjejakan tugasan harian, program dan penggera automatik Unit Keselamatan & Kesihatan Pekerjaan Hospital Baling.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#eff6ff",
+  "theme_color": "#1d4ed8",
+  "lang": "ms"
+}
